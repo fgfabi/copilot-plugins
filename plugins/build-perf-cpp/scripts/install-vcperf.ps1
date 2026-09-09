@@ -34,10 +34,28 @@ function Compare-VersionParts ([long[]]$a, [long[]]$b) {
 
 function Get-VcperfDir {
 	# Returns the package directory with the highest version that contains vcperf.exe.
-	Get-ChildItem -Path $installDir -Directory -Filter 'Microsoft.Cpp.vcperf.*' -ErrorAction SilentlyContinue |
-		Where-Object { Get-ChildItem -Path $_.FullName -Recurse -Filter 'vcperf.exe' -ErrorAction SilentlyContinue | Select-Object -First 1 } |
-		Sort-Object { (Get-VcperfVersionParts $_.Name | ForEach-Object { $_.ToString().PadLeft(20, '0') }) -join '.' } -Descending |
-		Select-Object -First 1
+	# This avoids an expensive recursive scan for every package directory by tracking
+	# the newest valid candidate in a single pass over the installed packages.
+	if (-not (Test-Path -LiteralPath $installDir)) {
+		return $null
+	}
+
+	$latest = $null
+	$latestParts = @()
+	foreach ($pkg in (Get-ChildItem -Path $installDir -Directory -Filter 'Microsoft.Cpp.vcperf.*' -ErrorAction SilentlyContinue)) {
+		$exe = Join-Path $pkg.FullName 'vcperf.exe'
+		if (-not (Test-Path -LiteralPath $exe)) {
+			continue
+		}
+
+		$parts = Get-VcperfVersionParts $pkg.Name
+		if (-not $latest -or (Compare-VersionParts $parts $latestParts) -gt 0) {
+			$latest = $pkg
+			$latestParts = $parts
+		}
+	}
+
+	return $latest
 }
 
 # Require the NuGet CLI on PATH. The feed-auth procedure
