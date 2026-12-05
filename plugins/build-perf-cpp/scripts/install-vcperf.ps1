@@ -15,6 +15,8 @@
 $minVersion  = @(2, 9, 26072903)
 $installDir  = Join-Path $env:LOCALAPPDATA 'vcperf\build-perf-cpp'
 $nugetSource = 'https://pkgs.dev.azure.com/azure-public/VisualCpp/_packaging/cpp_PublicPackages/nuget/v3/index.json'
+$feedCheckFile = Join-Path $env:LOCALAPPDATA 'vcperf\feed-last-success'
+$feedCheckInterval = [TimeSpan]::FromHours(24)
 
 function Get-VcperfVersionParts ([string]$dirName) {
 	# Extracts numeric version components from a package directory name.
@@ -58,15 +60,37 @@ function Get-VcperfDir {
 	return $latest
 }
 
+New-Item -Path $installDir -ItemType Directory -Force | Out-Null
+
+$latest = Get-VcperfDir
+$feedCheckedRecently = $false
+if (Test-Path -LiteralPath $feedCheckFile -PathType Leaf) {
+	try {
+		$cacheAge = [DateTime]::UtcNow - (Get-Item -LiteralPath $feedCheckFile).LastWriteTimeUtc
+		$feedCheckedRecently = ($cacheAge -ge [TimeSpan]::Zero) -and ($cacheAge -lt $feedCheckInterval)
+	}
+	catch {
+		$feedCheckedRecently = $false
+	}
+}
+
+if ($feedCheckedRecently -and $latest -and
+	(Compare-VersionParts (Get-VcperfVersionParts $latest.Name) $minVersion) -ge 0) {
+	Write-Host "vcperf ready ($($latest.Name); feed checked recently)."
+	exit 0
+}
+
 # Require the NuGet CLI on PATH. The feed-auth procedure
 # (skills/build-performance-analysis/references/feed-auth.md) installs it with
 # 'winget install Microsoft.NuGet', which links nuget.exe onto PATH for new sessions.
 if (-not (Get-Command nuget -ErrorAction SilentlyContinue)) {
+	if ($latest -and (Compare-VersionParts (Get-VcperfVersionParts $latest.Name) $minVersion) -ge 0) {
+		Write-Warning "The NuGet CLI ('nuget') was not found on PATH; using the installed $($latest.Name)."
+		exit 0
+	}
 	Write-Error "The NuGet CLI ('nuget') was not found on PATH. Install it with 'winget install Microsoft.NuGet' or download https://aka.ms/nugetclidl and add it to PATH."
 	exit 1
 }
-
-New-Item -Path $installDir -ItemType Directory -Force | Out-Null
 
 # Contact the feed and pull the newest published version.
 # NuGet skips the download if the same version directory already exists.
@@ -88,6 +112,8 @@ if ($feedReached) {
 		Write-Error "vcperf install succeeded but no vcperf.exe was found under $installDir."
 		exit 1
 	}
+	New-Item -Path (Split-Path -Parent $feedCheckFile) -ItemType Directory -Force | Out-Null
+	[IO.File]::WriteAllText($feedCheckFile, [DateTime]::UtcNow.ToString('o'), [Text.Encoding]::ASCII)
 	Write-Host "vcperf ready ($($latest.Name))."
 }
 elseif ($latest -and (Compare-VersionParts (Get-VcperfVersionParts $latest.Name) $minVersion) -ge 0) {
