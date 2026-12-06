@@ -4,8 +4,9 @@
 
 .DESCRIPTION
 	Installs or updates the Microsoft.Cpp.vcperf NuGet package under
-	%LOCALAPPDATA%\vcperf\build-perf-cpp. Each session contacts the public feed to pull the newest published version
-	(NuGet skips the download if the same version is already installed).
+	%LOCALAPPDATA%\vcperf\build-perf-cpp. The public feed is contacted at most
+	once every 24 hours (NuGet skips the download if the same version is already
+	installed).
 
 	If the feed is unreachable, an already-installed version is used only when it
 	meets the minimum version required for /jsonAnalysis support; otherwise an
@@ -45,8 +46,11 @@ function Get-VcperfDir {
 	$latest = $null
 	$latestParts = @()
 	foreach ($pkg in (Get-ChildItem -Path $installDir -Directory -Filter 'Microsoft.Cpp.vcperf.*' -ErrorAction SilentlyContinue)) {
-		$exe = Join-Path $pkg.FullName 'vcperf.exe'
-		if (-not (Test-Path -LiteralPath $exe)) {
+		$candidates = @(
+			(Join-Path $pkg.FullName 'vcperf.exe'),
+			(Join-Path $pkg.FullName 'x64\vcperf.exe')
+		)
+		if (-not ($candidates | Where-Object { Test-Path -LiteralPath $_ } | Select-Object -First 1)) {
 			continue
 		}
 

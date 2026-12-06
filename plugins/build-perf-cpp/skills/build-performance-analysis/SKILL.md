@@ -31,8 +31,30 @@ A single **workflow**, always run in order.
 The `sessionStart` hook installs `vcperf.exe` under `%LOCALAPPDATA%\vcperf\build-perf-cpp` (multiple versions may coexist). Resolve the **newest** version once and reuse it:
 
 ```powershell
-$vcperfPkg = Get-ChildItem "$env:LOCALAPPDATA\vcperf\build-perf-cpp" -Directory -Filter 'Microsoft.Cpp.vcperf.*' -ErrorAction SilentlyContinue | Sort-Object { ($_.Name -replace '^Microsoft\.Cpp\.vcperf\.', '' -split '\.' | ForEach-Object { ([long]$_).ToString().PadLeft(20, '0') }) -join '.' } -Descending | Select-Object -First 1
-$vcperf = if ($vcperfPkg) { (Get-ChildItem $vcperfPkg.FullName -Recurse -Filter vcperf.exe | Where-Object DirectoryName -like '*\x64' | Select-Object -First 1).FullName }
+$vcperfRoot = Join-Path $env:LOCALAPPDATA 'vcperf\build-perf-cpp'
+$vcperf = $null
+$latestParts = @()
+foreach ($pkg in Get-ChildItem $vcperfRoot -Directory -Filter 'Microsoft.Cpp.vcperf.*' -ErrorAction SilentlyContinue) {
+    $candidates = @(
+        (Join-Path $pkg.FullName 'vcperf.exe'),
+        (Join-Path $pkg.FullName 'x64\vcperf.exe')
+    )
+    $candidate = $candidates | Where-Object { Test-Path -LiteralPath $_ } | Select-Object -First 1
+    if (-not $candidate) { continue }
+
+    $parts = ($pkg.Name -replace '^Microsoft\.Cpp\.vcperf\.', '').Split('.') | ForEach-Object { [long]$_ }
+    $newer = $true
+    $max = [Math]::Max($parts.Count, $latestParts.Count)
+    for ($i = 0; $i -lt $max; $i++) {
+        $a = if ($i -lt $parts.Count) { $parts[$i] } else { 0 }
+        $b = if ($i -lt $latestParts.Count) { $latestParts[$i] } else { 0 }
+        if ($a -ne $b) { $newer = $a -gt $b; break }
+    }
+    if (-not $latestParts -or $newer) {
+        $vcperf = $candidate
+        $latestParts = $parts
+    }
+}
 ```
 
 **Authentication**: If `$vcperf` resolves empty, read `references/feed-auth.md` and follow it before proceeding.
