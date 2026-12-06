@@ -21,6 +21,8 @@ Copilot CLI.
 The session-start hook installs or updates the newest published
 `Microsoft.Cpp.vcperf` package under
 `%LOCALAPPDATA%\vcperf\build-perf-cpp`.
+Successful feed checks are cached for 24 hours so later sessions can reuse a
+compatible installed version without contacting the package feed.
 
 ## Install
 
